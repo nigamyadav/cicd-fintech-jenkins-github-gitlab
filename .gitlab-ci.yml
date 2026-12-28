@@ -1,0 +1,53 @@
+# GitLab CI — fintech controls from the eBook, Chapter 6.
+# Tags route jobs; protection is the security control (Problem 8):
+# mark the k8s-prod runner protected so only protected branches can use it,
+# and scope production variables as protected + environment-scoped.
+stages: [test, scan, build, deploy]
+
+variables:
+  IMAGE: "$CI_REGISTRY_IMAGE:$CI_COMMIT_SHA"
+
+test:
+  stage: test
+  image: python:3.12-slim
+  tags: [k8s-nonprod]
+  script:
+    - python3 -m unittest discover -s tests -v
+
+scan:
+  stage: scan
+  image: python:3.12-slim
+  tags: [k8s-nonprod]
+  script:
+    - ./scripts/scan.sh
+  # Enforce centrally with compliance / pipeline execution policies
+  # where your tier allows, so a team cannot delete this stage (Problem 9).
+
+build:
+  stage: build
+  tags: [k8s-build]
+  # Rootless BuildKit/Buildah, not privileged Docker-in-Docker (Problem 7).
+  image:
+    name: moby/buildkit:rootless
+    entrypoint: [""]
+  script:
+    - buildctl-daemonless.sh build --frontend dockerfile.v0
+        --local context=. --local dockerfile=.
+        --output type=image,name=$IMAGE,push=true
+
+deploy_prod:
+  stage: deploy
+  tags: [k8s-prod]              # protected runner, protected branches only
+  environment: production       # protected environment, restricted deployers
+  resource_group: production    # one production deploy at a time
+  id_tokens:
+    CLOUD_OIDC_TOKEN:           # short-lived cloud credentials, no stored keys
+      aud: https://cloud.example.com
+  rules:
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+      when: manual              # manual + protected environment = approval
+  script:
+    - ./scripts/deploy.sh "$IMAGE" canary
+    - ./scripts/canary-check.sh
+    - ./scripts/deploy.sh "$IMAGE" full
+    - ./scripts/release-record.sh "$IMAGE"
