@@ -15,7 +15,7 @@ jobs:
       # Pin third-party actions to a full commit SHA in real use.
       - uses: actions/checkout@v4
       - run: python3 -m unittest discover -s tests -v
-      - run: ./scripts/scan.sh
+      - run: sh ./scripts/scan.sh
 
   build:
     needs: test-and-scan
@@ -28,6 +28,8 @@ jobs:
       digest: ${{ steps.build.outputs.digest }}
     steps:
       - uses: actions/checkout@v4
+      - name: Log in to GHCR
+        run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
       - id: build
         run: |
           docker build -t ghcr.io/${{ github.repository }}:${{ github.sha }} .
@@ -52,7 +54,7 @@ jobs:
       #     role-to-assume: arn:aws:iam::111122223333:role/payments-deploy
       #     aws-region: ap-south-1
       # Trust policy must be scoped to this repo + production environment.
-      - run: ./scripts/deploy.sh "${{ needs.build.outputs.digest }}" canary
-      - run: ./scripts/canary-check.sh
-      - run: ./scripts/deploy.sh "${{ needs.build.outputs.digest }}" full
-      - run: ./scripts/release-record.sh "${{ needs.build.outputs.digest }}"
+      - run: sh ./scripts/deploy.sh "${{ needs.build.outputs.digest }}" canary
+      - run: sh ./scripts/canary-check.sh
+      - run: sh ./scripts/deploy.sh "${{ needs.build.outputs.digest }}" full
+      - run: sh ./scripts/release-record.sh "${{ needs.build.outputs.digest }}"
