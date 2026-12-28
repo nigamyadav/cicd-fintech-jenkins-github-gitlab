@@ -1,0 +1,48 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: payments
+  namespace: payments
+spec:
+  replicas: 3
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0        # never drop capacity during a payment deploy
+      maxSurge: 1
+  selector:
+    matchLabels: { app: payments }
+  template:
+    metadata:
+      labels: { app: payments }
+    spec:
+      terminationGracePeriodSeconds: 45
+      containers:
+        - name: payments
+          # Replaced by the pipeline with the exact digest that passed scans.
+          image: registry.example.com/payments@sha256:REPLACE_WITH_DIGEST
+          ports: [{ containerPort: 8080 }]
+          readinessProbe:
+            httpGet: { path: /healthz, port: 8080 }
+            periodSeconds: 5
+          lifecycle:
+            preStop:
+              # Drain connections before SIGTERM so in-flight payments
+              # finish; clients retry safely thanks to idempotency keys.
+              exec: { command: ["sh", "-c", "sleep 10"] }
+          resources:
+            requests: { cpu: "250m", memory: "256Mi" }
+            limits: { cpu: "500m", memory: "512Mi" }
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: payments
+  namespace: payments
+spec:
+  selector: { app: payments }
+  ports: [{ port: 80, targetPort: 8080 }]
